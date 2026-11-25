@@ -119,12 +119,15 @@
   function roundOffers(n){return [...latestOffers().values()].filter(o=>Number(o.round)===n)}
   function offerLabel(o){return o?`${o.className} ${o.studentNo}號 ${o.name}`:''}
   function detailCell(text,state){const cls=!text?'border border-slate-300 text-slate-400':state==='ok'?'border border-emerald-400 bg-emerald-100 text-emerald-950':state==='miss'?'border border-rose-400 bg-rose-100 text-rose-900':'border border-slate-300';return `<td class="${cls} px-2 py-1 whitespace-nowrap">${text?esc(text):''}</td>`}
+  let tradeRoundPick='auto';
   function renderTradeDetail(){
     const host=document.getElementById('tradeDetail');
     if(!host)return;
     const current=Number(room.round)||1;
-    const lastTraded=[...new Set(records.trades.map(r=>Number(r.data?.round)||0))].filter(Boolean).sort((a,b)=>b-a)[0];
-    const round=(roundTrades(current).length||roundOffers(current).length)?current:(lastTraded||current);
+    const allRounds=[...new Set([...records.trades.map(r=>Number(r.data?.round)||0),...[...latestOffers().values()].map(o=>Number(o.round)||0),current])].filter(Boolean).sort((a,b)=>b-a);
+    const autoRound=(roundTrades(current).length||roundOffers(current).length)?current:(allRounds.find(n=>roundTrades(n).length)||current);
+    if(tradeRoundPick!=='auto'&&!allRounds.includes(Number(tradeRoundPick)))tradeRoundPick='auto';
+    const round=tradeRoundPick==='auto'?autoRound:Number(tradeRoundPick);
     const trades=roundTrades(round),offers=roundOffers(round);
     const used=new Set();
     trades.forEach(t=>{used.add(t.buyerKey);used.add(t.sellerKey)});
@@ -149,7 +152,15 @@
     const hiddenBuyers=Math.max(0,restB.length-2),hiddenSellers=Math.max(0,restS.length-2);
     const note=(hiddenBuyers||hiddenSellers)?`<p class="mt-2 text-xs text-slate-500">另有 ${hiddenBuyers} 位買家、${hiddenSellers} 位賣家未列出（僅顯示價格最接近的配對）。</p>`:'';
     const price=v=>v===''||v===undefined||v===null?'':String(Number(v));
-    host.innerHTML=`<div class="flex flex-wrap items-center justify-between gap-2"><h3 class="font-black text-blue-950">第 ${round} 輪｜成交與未成交明細</h3><span class="text-xs text-slate-500">綠＝已成交　紅＝價格相近但未成交</span></div><div class="overflow-x-auto mt-2"><table class="w-full text-sm border-collapse"><thead><tr><th class="border border-slate-300 bg-slate-100 px-2 py-1 text-left">買家</th><th class="border border-slate-300 bg-slate-100 px-2 py-1 text-left">買價</th><th class="border border-slate-300 bg-slate-100 px-2 py-1 text-left">賣家</th><th class="border border-slate-300 bg-slate-100 px-2 py-1 text-left">賣價</th></tr></thead><tbody>${rows.length?rows.map(r=>`<tr>${detailCell(r.buyerName,r.state)}${detailCell(price(r.buyerPrice),r.state)}${detailCell(r.sellerName,r.state)}${detailCell(price(r.sellerPrice),r.state)}</tr>`).join(''):'<tr><td class="border border-slate-300 px-2 py-3 text-center text-slate-500" colspan="4">本輪尚無成交或報價</td></tr>'}</tbody></table></div>${note}`;
+    const sig=round+'|'+autoRound+'|'+tradeRoundPick+'|'+rows.map(r=>[r.buyerName,r.buyerPrice,r.sellerName,r.sellerPrice,r.state].join('~')).join('|');
+    if(host.dataset.sig===sig)return;
+    host.dataset.sig=sig;
+    host.innerHTML=`<div class="flex flex-wrap items-center justify-between gap-2"><div class="flex flex-wrap items-center gap-3"><h3 class="font-black text-blue-950">第 ${round} 輪｜成交與未成交明細</h3><label class="flex items-center gap-1 text-xs text-slate-500">查看輪次<select id="tradeRoundSelect" class="rounded-lg border border-slate-300 bg-white px-2 py-1 text-sm text-slate-700"><option value="auto">自動（第 ${autoRound} 輪）</option>${allRounds.map(n=>`<option value="${n}">第 ${n} 輪${n===current?'（本輪）':''}</option>`).join('')}</select></label></div><span class="text-xs text-slate-500">綠＝已成交　紅＝價格相近但未成交</span></div><div class="overflow-x-auto mt-2"><table class="w-full text-sm border-collapse"><thead><tr><th class="border border-slate-300 bg-slate-100 px-2 py-1 text-left">買家</th><th class="border border-slate-300 bg-slate-100 px-2 py-1 text-left">買價</th><th class="border border-slate-300 bg-slate-100 px-2 py-1 text-left">賣家</th><th class="border border-slate-300 bg-slate-100 px-2 py-1 text-left">賣價</th></tr></thead><tbody>${rows.length?rows.map(r=>`<tr>${detailCell(r.buyerName,r.state)}${detailCell(price(r.buyerPrice),r.state)}${detailCell(r.sellerName,r.state)}${detailCell(price(r.sellerPrice),r.state)}</tr>`).join(''):'<tr><td class="border border-slate-300 px-2 py-3 text-center text-slate-500" colspan="4">本輪尚無成交或報價</td></tr>'}</tbody></table></div>${note}`;
+    const sel=document.getElementById('tradeRoundSelect');
+    if(sel){
+      sel.value=tradeRoundPick==='auto'?'auto':String(round);
+      sel.addEventListener('change',e=>{tradeRoundPick=e.target.value;renderTradeDetail();});
+    }
   }
   function updateTeacherCharts(){if(!teacherOn)return;const tc=document.getElementById('tradeChart');if(tc){const groups=new Map();records.trades.map(r=>r.data||{}).forEach(t=>{const n=Number(t.round)||0;groups.set(n,groups.get(n)||[]);groups.get(n).push(Number(t.price)||0)});const rounds=[...groups.keys()].sort((a,b)=>a-b);drawLineBars(tc,rounds.map(x=>`第${x}輪`),rounds.map(x=>{const a=groups.get(x);return a.reduce((s,n)=>s+n,0)/a.length}),rounds.map(x=>groups.get(x).length))}renderQuizAnalytics();renderTradeDetail()}
   function drawLineBars(canvas,labels,prices,volumes){const r=canvas.getBoundingClientRect();if(!r.width)return;const dpr=Math.min(devicePixelRatio||1,2);canvas.width=r.width*dpr;canvas.height=280*dpr;const c=canvas.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);const w=r.width,h=280,p={l:54,r:18,t:32,b:42},pw=w-p.l-p.r,ph=h-p.t-p.b;c.clearRect(0,0,w,h);const maxPrice=Math.max(10,...prices),yMax=Math.ceil(maxPrice/10)*10||10,priceY=v=>p.t+ph-(v/yMax)*ph;for(let i=0;i<=4;i++){const value=yMax*i/4,y=p.t+ph-i*ph/4;c.strokeStyle='#e2e8f0';c.beginPath();c.moveTo(p.l,y);c.lineTo(w-p.r,y);c.stroke();c.fillStyle='#64748b';c.font='10px system-ui';c.textAlign='right';c.fillText(value.toFixed(yMax<10?1:0),p.l-7,y+4)}const slot=pw/Math.max(1,labels.length),barW=Math.min(44,slot*.48);labels.forEach((lab,i)=>{const x=p.l+slot*(i+.5),y=priceY(prices[i]);c.fillStyle='#1E3A8A';c.fillRect(x-barW/2,y,barW,p.t+ph-y);c.fillStyle='#1e293b';c.font='10px system-ui';c.textAlign='center';c.fillText(lab,x,h-12);c.fillStyle='#059669';c.font='bold 10px system-ui';c.fillText(`成交量 ${volumes[i]}`,x,Math.max(p.t+12,y-7))});c.textAlign='left';c.fillStyle='#1E3A8A';c.font='11px system-ui';c.fillText('藍柱：平均成交價（價格軸依數據調整）',p.l,15);bindTradeChartTooltip(canvas,labels,prices,volumes)}
